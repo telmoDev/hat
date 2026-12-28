@@ -226,6 +226,27 @@ class Payload(Base):
                     b'{"a": "\x01"}', b'{"a": "\\x"}', b'{"a": 01}'):
             self.assertEqual(self.payload(raw, cwd=self.root), NOTHING, raw)
 
+    def test_a_payload_that_is_not_utf8(self):
+        # Strict, as in a UTF-8 locale. Under LC_ALL=C Python lets the bytes through; the binary never does.
+        self.register(self.root)
+        raw = b'{"cwd": %s, "prompt": "\xff"}' % json.dumps(self.root).encode()
+        self.assertEqual(self.payload(raw, PYTHONIOENCODING="utf-8:strict"), NOTHING)
+
+    @unittest.skipIf(WINDOWS, "what Python makes of it there depends on its version")
+    def test_a_nul_in_the_folder(self):
+        self.register(self.root)
+        self.assertEqual(self.payload({"cwd": self.root + "/a\0b"}), NOTHING)
+        self.assertEqual(self.payload({"cwd": self.root + "\0"}), NOTHING)
+
+    def test_nan_and_infinity_are_an_allowed_difference(self):
+        # They aren't JSON and no harness sends them: Python's parser takes them, the binary refuses the payload.
+        self.register(self.root)
+        for word in ("NaN", "Infinity", "-Infinity"):
+            raw = ('{"n": %s, "cwd": %s}' % (word, json.dumps(self.root))).encode()
+            self.assertEqual(self.payload(raw, HAT_IMPL="python"), self.found_state("p0", self.root), word)
+            if os.environ.get("HAT_IMPL") == "rust":
+                self.assertEqual(self.payload(raw), NOTHING, word)
+
     def test_lone_surrogates(self):
         self.register(self.root)
         hit = self.found_state("p0", self.root)

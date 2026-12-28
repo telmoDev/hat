@@ -130,6 +130,18 @@ class Fallback(Clone):
             self.binary("echo partial; echo why >&2; exit %d\n" % code)
             self.assertEqual(self.hat("resolve", self.root), (code, "partial\n", "why\n"))
 
+    def test_no_python_either(self):
+        tool = shutil.which("dirname")
+        path = os.path.dirname(tool)  # Git Bash's own folder, which has no Python
+        if not WINDOWS:
+            path = os.path.join(self.tmp, "path")
+            os.makedirs(path)
+            os.symlink(tool, os.path.join(path, "dirname"))
+        p = subprocess.run([shutil.which("bash"), os.path.join(self.clone, "scripts", "hat.sh"), "resolve", self.root],
+                           capture_output=True, encoding="utf-8", env=dict(self.env, PATH=path), timeout=30)
+        self.assertEqual((p.returncode, p.stdout), (3, ""))
+        self.assertIn("Python 3 not found", p.stderr)
+
     def test_the_binary_gets_the_clone_path(self):
         self.binary('printf "%s" "$HAT_CLONE"\n')
         self.assertEqual(self.hat("resolve")[1], self.clone.replace("\\", "/"))
