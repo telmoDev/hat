@@ -4,7 +4,8 @@
 #   bash install.sh [--tools claude,codex] [--uninstall | --check]
 #   bash install.sh --global [--uninstall | --check]   hat for every project (scripts/hat_install.py); builds hat first
 #   bash install.sh --build                            builds the Rust binary into bin/ (after a pull that changes it)
-# --check: report, for each tool, whether the skill is linked to this checkout (exit 1 if not), and the prerequisites.
+# --check: report, for each tool, whether the skill is linked to this checkout (exit 1 if not), the prerequisites
+# and the Rust binary.
 # macOS and Linux get a symlink. Windows (Git Bash) gets a directory junction, which needs no admin rights
 # or developer mode. An existing directory that is not a link is never touched.
 set -euo pipefail
@@ -102,6 +103,10 @@ if [ $check = yes ]; then
   [ -n "$py" ] && echo "ok      python ($py)" || { echo "missing python 3.8+"; status=1; }
   gh auth status >/dev/null 2>&1 && echo "ok      gh authenticated" || { echo "missing gh login (gh auth login)"; status=1; }
   command -v jq >/dev/null 2>&1 && echo "ok      jq" || echo "note    jq not found: hooks print plain text instead of JSON (works in both tools)"
+  find_cargo && echo "ok      cargo" || echo "note    cargo not found: install Rust to build hat's binary (README, Rust)"
+  code=0; HAT_IMPL=rust bash "$src/scripts/hat.sh" resolve >/dev/null 2>&1 || code=$?  # 3: hat.sh has no binary to run
+  if [ $code != 3 ]; then echo "ok      hat's Rust binary"
+  else echo "note    hat's Rust binary is missing, stale or broken: hat runs in Python (to build it: bash install.sh --build)"; fi
   exit $status
 fi
 
