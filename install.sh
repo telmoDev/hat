@@ -2,28 +2,63 @@
 # Install the orchestrator-setup skill for Claude Code (~/.claude/skills) and Codex (~/.agents/skills) by
 # linking both to this checkout, so a `git pull` here updates both tools.
 #   bash install.sh [--tools claude,codex] [--uninstall | --check]
-#   bash install.sh --global [--uninstall | --check]   hat for every project (scripts/hat_install.py)
+#   bash install.sh --global [--uninstall | --check]   hat for every project (scripts/hat_install.py); builds hat first
+#   bash install.sh --build                            builds the Rust binary into bin/ (after a pull that changes it)
 # --check: report, for each tool, whether the skill is linked to this checkout (exit 1 if not), and the prerequisites.
 # macOS and Linux get a symlink. Windows (Git Bash) gets a directory junction, which needs no admin rights
 # or developer mode. An existing directory that is not a link is never touched.
 set -euo pipefail
 src="$(cd "$(dirname "$0")" && pwd)"
-tools="claude,codex" uninstall=no check=no global=no
+tools="claude,codex" uninstall=no check=no global=no build=no
 while [ $# -gt 0 ]; do
   case "$1" in
     --tools) tools="${2:?--tools needs claude, codex or claude,codex}"; shift 2 ;;
     --uninstall) uninstall=yes; shift ;;
     --check) check=yes; shift ;;
     --global) global=yes; shift ;;
-    *) echo "usage: bash install.sh [--tools claude,codex] [--uninstall | --check] | --global [--uninstall | --check]" >&2; exit 2 ;;
+    --build) build=yes; shift ;;
+    *) echo "usage: bash install.sh [--tools claude,codex] [--uninstall | --check] | --global [--uninstall | --check] | --build" >&2; exit 2 ;;
   esac
 done
+
+build_failed() { # <cause>: what to do about it. hat runs in Python meanwhile
+  local tools rust="curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
+  case "$(uname -s)" in
+    Darwin) tools="xcode-select --install" ;;
+    MINGW*|MSYS*|CYGWIN*) tools="run rustup-init.exe from https://rustup.rs and accept the Visual Studio C++ prerequisites" rust="" ;;
+    *) tools="sudo apt install build-essential curl   (or your distribution's C compiler and curl)" ;;
+  esac
+  { echo "install: the Rust binary was not built: $1. hat works without it, in Python."
+    echo "  To build it, install Rust (rustup) if it is missing:"
+    echo "    $tools"
+    [ -z "$rust" ] || echo "    $rust"
+    echo "  then open a new terminal and run: bash install.sh --build"; } >&2
+  return 1
+}
+
+build_binary() { # target/release/hat → bin/. Sources newer than the stamp make it stale, so the stamp is dated first
+  local exe="" new="new.$$"
+  command -v cargo >/dev/null 2>&1 || PATH="$HOME/.cargo/bin:$PATH"  # a terminal opened before rustup ran
+  command -v cargo >/dev/null 2>&1 || { build_failed "cargo not found"; return 1; }
+  mkdir -p "$src/bin" && : > "$src/bin/stamp.$new" || { build_failed "$src/bin can't be written"; return 1; }
+  if (cd "$src" && CARGO_TARGET_DIR=target cargo build --release --locked); then
+    [ -f "$src/target/release/hat.exe" ] && exe=.exe
+    # By rename: a hook that starts meanwhile runs the old binary, or Python while it has the old stamp.
+    cp "$src/target/release/hat$exe" "$src/bin/hat.$new" && mv -f "$src/bin/hat.$new" "$src/bin/hat$exe" &&
+      mv -f "$src/bin/stamp.$new" "$src/bin/stamp" && { echo "built $src/bin/hat$exe"; return 0; }
+  fi
+  rm -f "$src/bin/hat.$new" "$src/bin/stamp.$new"
+  build_failed "the build failed, see above"
+}
+
 if [ $global = yes ]; then
   py=""; for c in python3 python "py -3"; do $c -c 'import sys; sys.exit(sys.version_info < (3, 8))' >/dev/null 2>&1 && { py=$c; break; }; done
   [ -n "$py" ] || { echo "install: Python 3.8+ not found (python3, python or py -3)" >&2; exit 2; }
   action=install; [ $uninstall = yes ] && action=uninstall; [ $check = yes ] && action=check
+  [ $action != install ] || build_binary || true
   exec $py "$src/scripts/hat_install.py" "$action"
 fi
+if [ $build = yes ]; then build_binary && exit 0; exit 1; fi
 windows=no; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) windows=yes ;; esac
 winpath() { (cd "$1" && pwd -W) | sed 's#/#\\#g'; }
 
