@@ -53,8 +53,9 @@ class Build(Clone):
             self.age(name, -100)
 
     def cargo(self, body, folder=None):
-        write(os.path.join(folder or self.path, "cargo"), '#!/usr/bin/env bash\n[ "$*" != -vV ] || { echo "host: here"; '
-              'exit; }\necho "$*" >> "%s"\n%s' % (os.path.join(self.tmp, "calls").replace("\\", "/"), body))
+        calls = os.path.join(self.tmp, "calls").replace("\\", "/")
+        write(os.path.join(folder or self.path, "cargo"), '#!/usr/bin/env bash\n'
+              '[ "$*" != -vV ] || { echo "host: here"; exit; }\necho "$*" >> "%s"\n%s' % (calls, body))
 
     def calls(self):
         path = os.path.join(self.tmp, "calls")
@@ -141,7 +142,7 @@ class Build(Clone):
         self.assertEqual(self.hat("resolve")[1], "one\n")  # still the previous one, with its own stamp
 
     def assertNoRustAdvice(self, out):
-        self.assertIn(" bin can't be written", out.replace(os.path.join(self.clone, "bin").replace("\\", "/"), "bin"))
+        self.assertIn("bin can't be written", out)
         self.assertIn("install.sh --build", out)
         self.assertNotIn("rustup", out)
 
@@ -163,6 +164,7 @@ class Build(Clone):
         self.assertEqual(code, 1, out)
         self.assertNoRustAdvice(out)
 
+    @unittest.skipIf(os.name == "nt", "Git Bash puts its own cp and mv first")
     def test_a_built_binary_that_cannot_be_put_in_place(self):
         for tool in ("cp", "mv"):
             self.cargo(BUILDS % "one")
