@@ -3,7 +3,7 @@
 [package]
 name = "hat"
 edition = "2024"
-rust-version = "1.85" # the first with edition 2024
+rust-version = "1.87" # the first where std::env::home_dir is no longer deprecated
 publish = false
 
 [dependencies]

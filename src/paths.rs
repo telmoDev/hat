@@ -4,7 +4,9 @@
 use crate::Result;
 use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 
 /// HAT_HOME, or ~/.hat.
 pub fn home() -> Result<OsString> {
