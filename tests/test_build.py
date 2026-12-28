@@ -210,6 +210,29 @@ class Build(Clone):
         self.assertWired()
         self.assertPython()
 
+    def test_check_notes_what_the_binary_needs_without_failing(self):
+        write(os.path.join(self.clone, "SKILL.md"), "x\n", 0o644)
+        write(os.path.join(self.path, "gh"), "#!/usr/bin/env bash\n")
+        self.addCleanup(self.install, "--uninstall", "--tools", "claude")  # a junction on Windows
+        self.install("--tools", "claude")
+
+        def notes():
+            code, out = self.install("--check", "--tools", "claude")
+            self.assertEqual(code, 0, out)
+            return [line for line in out.splitlines() if line.startswith("note") and "jq" not in line]
+
+        cargo, binary = notes()
+        self.assertIn("cargo", cargo)
+        self.assertIn("Python", binary)
+        self.assertIn("install.sh --build", binary)
+        self.cargo(BUILDS % "one")
+        self.assertEqual(notes(), [binary])
+        self.install("--build")
+        self.assertEqual(notes(), [])
+        self.age("Cargo.lock", 100)
+        self.assertEqual(notes(), [binary])
+        self.assertEqual(len(self.calls()), 1)  # --check never builds
+
     def test_check_and_uninstall_never_build(self):
         self.cargo(BUILDS % "one")
         self.install("--global", "--check")
