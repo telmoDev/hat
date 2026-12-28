@@ -13,6 +13,9 @@ use std::process::ExitCode;
 /// The command isn't ported: said before reading stdin or writing anything, so the launcher can run it in Python.
 const NOT_PORTED: u8 = 97;
 const USAGE: u8 = 2;
+/// Where Python exits 1: no project found, or an error. The launcher turns it into 1. The binary itself never exits 1,
+/// because that is also how the system's loader ends when it can't start it.
+const NO: u8 = 96;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -34,10 +37,10 @@ fn main() -> ExitCode {
     };
     match found {
         Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => ExitCode::FAILURE,
+        Ok(false) => ExitCode::from(NO),
         Err(err) => {
             eprintln!("hat {command}: {err}");
-            ExitCode::FAILURE
+            ExitCode::from(NO)
         }
     }
 }

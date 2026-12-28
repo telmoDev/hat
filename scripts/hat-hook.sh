@@ -15,7 +15,7 @@ hook="${1:-}"; shift 2>/dev/null
 case "$hook" in context|telemetry|session-handoff|session-memory|decision-index) ;; *) exit 0 ;; esac
 offer() { [ "$hook" = context ] && printf '%s' "$input" | $py "$hat/scripts/hat.py" offer-payload 2>/dev/null; exit 0; }
 line=$(printf '%s' "$input" | bash "$hat/scripts/hat.sh" resolve-payload 2>/dev/null); code=$?
-if [ $code -gt 1 ]; then  # neither "in a project" nor "in none": a broken binary, asked again in Python
+if [ $code -gt 1 ]; then  # neither 0 (in a project) nor 1 (in none): the binary broke halfway, ask again in Python
   [ "${HAT_IMPL:-}" != rust ] || { echo "hat-hook: resolve-payload failed ($code) with HAT_IMPL=rust" >&2; exit 1; }
   line=$(printf '%s' "$input" | $py "$hat/scripts/hat.py" resolve-payload 2>/dev/null); code=$?
 fi

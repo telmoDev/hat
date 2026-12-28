@@ -2,7 +2,9 @@
 # The one entry for every hat command: bash <hat>/scripts/hat.sh <command> [args].
 # Runs the Rust binary (bin/hat, built by `bash install.sh --build`) when it is there and newer than its sources,
 # and the command's Python file otherwise, so a missing, stale or broken binary never breaks a command. It falls back
-# only when the binary did nothing: it can't start (126, 127) or the command isn't ported to it (97). It never builds.
+# only when the binary did nothing: it can't start (126, 127, or 1 from the system's loader, e.g. a glibc too old for
+# it) or the command isn't ported to it (97). The binary never exits 1 itself: it says 96, and that is a 1 here.
+# This script never builds.
 # HAT_IMPL=python: always Python. HAT_IMPL=rust: never Python; it fails with exit 3 instead (CI uses it).
 clone="$(cd "$(dirname "$0")/.." && { pwd -W 2>/dev/null || pwd; })"  # -W: C:/… in Git Bash
 bin="$clone/bin/hat"; [ -f "$bin.exe" ] && bin="$bin.exe"
@@ -25,7 +27,7 @@ if [ "${HAT_IMPL:-}" != python ]; then
     HAT_CLONE="$clone" "$bin" "$@"
     code=$?
   fi
-  case $code in 97|126|127) ;; *) exit $code ;; esac
+  case $code in 1|97|126|127) ;; 96) exit 1 ;; *) exit $code ;; esac
   if [ "${HAT_IMPL:-}" = rust ]; then
     [ $code = 97 ] && die "${1:-(no command)} is not ported to Rust, and HAT_IMPL=rust forbids Python"
     die "no usable Rust binary in $clone/bin (missing, stale or broken): run bash install.sh --build"
