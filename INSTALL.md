@@ -34,10 +34,12 @@ Find out, without asking when you can check it yourself:
 binary can't. Without Rust hat works, only slower, so if the person prefers not to install it, go on. Otherwise give
 them the commands for their OS (they ask for a password or a confirmation):
 
-- macOS: `xcode-select --install`, then `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`
+- macOS: `xcode-select --install`, which opens a dialog and returns at once: wait for that installation to finish (an
+  "already installed" error is fine). Then `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`
 - Linux: `sudo apt install build-essential curl` (or the distro's C compiler and curl), then
   `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`
 - Windows: run `rustup-init.exe` from https://rustup.rs and accept the Visual Studio C++ prerequisites.
+- Any OS, with a Rust older than 1.87: `rustup update`
 
 Then open a new terminal, so `cargo` is on the `PATH`.
 

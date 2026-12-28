@@ -4,8 +4,8 @@
 #   bash install.sh [--tools claude,codex] [--uninstall | --check]
 #   bash install.sh --global [--uninstall | --check]   hat for every project (scripts/hat_install.py); builds hat first
 #   bash install.sh --build                            builds the Rust binary into bin/ (after a pull that changes it)
-# --check: report, for each tool, whether the skill is linked to this checkout (exit 1 if not), the prerequisites
-# and the Rust binary.
+# --check: report, for each tool, whether the skill is linked to this checkout (exit 1 if not), the prerequisites,
+# and whether the Rust binary can run.
 # macOS and Linux get a symlink. Windows (Git Bash) gets a directory junction, which needs no admin rights
 # or developer mode. An existing directory that is not a link is never touched.
 set -euo pipefail

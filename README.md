@@ -21,7 +21,8 @@ below), on **macOS, Linux and Windows**. Your repositories carry no hat file: ea
 
 - **One install, one update.** `bash install.sh --global` adds hat's hooks to `~/.claude/settings.json`, its
   agents and two skills, and a short note to `~/.claude/CLAUDE.md`; it keeps every setting of yours and
-  `--uninstall` removes exactly what it added. Updating is a `git pull` of the clone.
+  `--uninstall` removes exactly what it added. Updating is a `git pull` of the clone, then
+  `bash install.sh --build` when Rust code changed; until you run it, hat works in Python.
 - **Projects, apart.** `hat.py project add` registers a project (a repo, or the folder that holds several).
   Its memory, task files, config, own rules, telemetry and session handoff live in `~/.hat/projects/<id>/`,
   a local git repo, so its history is kept. Outside a registered project hat adds nothing to a session.
@@ -75,14 +76,16 @@ that adds context or claims to save tokens has to beat the measured baseline, or
 
 ### Rust
 
-hat's commands are being ported from Python to Rust, which starts several times faster in the hooks that run all
-through a session. The binary is built on your machine, from the clone. Python is still required: it runs the
+hat's commands are being ported from Python to Rust, which starts faster. The hooks that run all through a session
+gain part of that for now, because most of what they do is still Python. The binary is built on your machine, from the clone. Python is still required: it runs the
 commands not ported yet, and every command when the binary is missing or older than its sources, so hat never stops
 working for lack of it.
 
-1. Install a C compiler and [Rust](https://rustup.rs). Accept rustup's default answers.
+1. Install a C compiler and [Rust](https://rustup.rs). Accept rustup's default answers. If you have a Rust older than
+   1.87, run `rustup update` instead.
 
-   macOS:
+   macOS (the first command opens a dialog and returns at once: wait for that installation to finish before the
+   second one; an "already installed" error is fine):
 
    ```bash
    xcode-select --install

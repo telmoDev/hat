@@ -10,7 +10,8 @@ telemetry store. Every workspace is updated separately, and every project carrie
 ## 1. Goal
 
 - **One install, one update.** Installing hat wires every Claude Code session on the machine; updating it is one
-  `git pull` (plus a check), never a per-project run.
+  `git pull` (plus a check, and `bash install.sh --build` when Rust code changed: until then hat runs in Python),
+  never a per-project run.
 - **Repos untouched.** A project carries no hat file. hat's state for a project lives outside it.
 - **Per-project state, isolated.** Memory, task files, telemetry and the session handoff stay separate per project,
   as today; only their location moves.
@@ -23,6 +24,7 @@ telemetry store. Every workspace is updated separately, and every project carrie
 
 ```
 <clone>/                         the hat repo (code): scripts, hooks, guide, agents, skills. `git pull` updates it.
+                                 bin/ holds the Rust binary, rebuilt by `bash install.sh --build`.
 ~/.hat/
   config                         global defaults (shell-style keys, as orchestrator.conf today)
   projects.toml                  registry: id → root, repos, harnesses
@@ -154,7 +156,8 @@ verified: the pointer goes into `~/.codex/AGENTS.md`, project state is read by t
 Exit gate for v0.9.0: one machine with the global install and no per-project layer; two projects registered, each
 with its own memory, tasks and telemetry, shown apart by `hat status`; a session outside any project gets no hat
 context and writes no rows; a migrated workspace keeps its memory, tasks and telemetry history; an update is one
-`git pull` and touches no project state; tests on 3 OSes.
+`git pull` (and `bash install.sh --build` when Rust code changed; until then hat runs in Python) and touches no
+project state; tests on 3 OSes.
 
 ## 12. Tokens
 
