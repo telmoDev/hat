@@ -1,19 +1,17 @@
 """The contract of `hat resolve` and `hat resolve-payload`: output, exit codes and the registry they read, checked
 through the commands, so the same tests hold for every implementation.
-  python3 -m unittest tests.test_hat_resolve
+  HAT_IMPL=python|rust python3 -m unittest tests.test_hat_resolve   (tests/launcher.py; unset: rust when it is built)
 """
 import hermetic  # noqa: F401  (first: never the real hat home)
 import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
-HAT = os.path.join(REPO, "scripts", "hat.py")
+import launcher
+
 WINDOWS = os.name == "nt"
 
 
@@ -44,7 +42,7 @@ class Base(unittest.TestCase):
 
     def hat(self, *args, stdin=b"", cwd=None, **env):
         """(exit code, stdout bytes). Python on Windows ends its lines with CRLF; the contract is LF."""
-        p = subprocess.run([sys.executable, HAT] + list(args), input=stdin, capture_output=True, cwd=cwd or self.tmp,
+        p = subprocess.run(launcher.command(*args), input=stdin, capture_output=True, cwd=cwd or self.tmp,
                            env=dict(os.environ, **dict({"HAT_HOME": self.home}, **env)), timeout=30)
         return p.returncode, p.stdout.replace(b"\r\n", b"\n")
 
@@ -207,7 +205,7 @@ class Payload(Base):
         self.assertEqual(self.payload(raw), self.found_state("p0", root))
 
     def python_only(self):
-        return True
+        return os.environ.get("HAT_IMPL") != "rust"
 
     def test_no_folder_means_the_current_one(self):
         self.register(self.root)

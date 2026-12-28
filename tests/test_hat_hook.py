@@ -8,13 +8,13 @@ import os
 import shutil
 import sqlite3
 import subprocess
-import sys
 import tempfile
 import unittest
 
+import launcher
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-HAT = os.path.join(REPO, "scripts", "hat.py")
 HOOK = os.path.join(REPO, "scripts", "hat-hook.sh")
 BASH = shutil.which("bash") or "bash"
 
@@ -36,7 +36,7 @@ class Base(unittest.TestCase):
             self.env.pop(k, None)
 
     def hat(self, *args, cwd=None, stdin=""):
-        p = subprocess.run([sys.executable, HAT] + list(args), input=stdin, capture_output=True, encoding="utf-8",
+        p = subprocess.run(launcher.command(*args), input=stdin, capture_output=True, encoding="utf-8",
                            cwd=cwd or self.root, env=self.env, timeout=30)
         return p.returncode, p.stdout, p.stderr
 
