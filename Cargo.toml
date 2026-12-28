@@ -1,0 +1,11 @@
+# The `hat` command, being ported from Python (scripts/hat.sh picks this binary or the Python script).
+# `bash install.sh --build` builds it into bin/. The version of hat is in VERSION, not here.
+[package]
+name = "hat"
+edition = "2024"
+rust-version = "1.85" # the first with edition 2024
+publish = false
+
+[dependencies]
+serde = { version = "1", default-features = false, features = ["std"] }
+serde_json = { version = "1", features = ["raw_value"] }
