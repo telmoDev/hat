@@ -7,12 +7,35 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import unittest
 
 import launcher
 from test_hat_sh import SOURCES, Clone, write
 
-BUILDS = 'mkdir -p target/release; printf "#!/usr/bin/env bash\\necho %s\\n" > target/release/hat; chmod +x target/release/hat\n'
+# Puts the binary where cargo would: --target, or else CARGO_BUILD_TARGET, adds a folder.
+BUILDS = '''triple="${CARGO_BUILD_TARGET:-}"; [ "${4:-}" != --target ] || triple=$5
+out="target/${triple:+$triple/}release"; mkdir -p "$out"
+printf "#!/usr/bin/env bash\\necho %s\\n" > "$out/hat"; chmod +x "$out/hat"
+'''
+
+
+def hide_cargo(path, shadows):
+    """`path` without cargo. A folder that holds it may hold everything else too (/usr/bin with a distribution's
+    cargo), so it is replaced by one of links to the rest. On Windows, which needs rights to link, it is dropped."""
+    out = []
+    for i, folder in enumerate(path.split(os.pathsep)):
+        if shutil.which("cargo", path=folder):
+            if os.name == "nt":
+                continue
+            shadow = os.path.join(shadows, str(i))
+            os.makedirs(shadow)
+            for name in os.listdir(folder):
+                if name != "cargo":
+                    os.symlink(os.path.join(os.path.abspath(folder), name), os.path.join(shadow, name))
+            folder = shadow
+        out.append(folder)
+    return os.pathsep.join(out)
 
 
 class Build(Clone):
@@ -22,16 +45,16 @@ class Build(Clone):
         os.makedirs(self.user)
         self.path = os.path.join(self.tmp, "path")
         os.makedirs(self.path)
-        without = [d for d in os.environ["PATH"].split(os.pathsep) if not shutil.which("cargo", path=d)]
-        self.env.update(HOME=self.user, USERPROFILE=self.user, PATH=os.pathsep.join([self.path] + without))
-        for k in ("CARGO_HOME", "CLAUDE_CONFIG_DIR", "CARGO_TARGET_DIR"):
+        without = hide_cargo(os.environ["PATH"], os.path.join(self.tmp, "shadows"))
+        self.env.update(HOME=self.user, USERPROFILE=self.user, PATH=self.path + os.pathsep + without)
+        for k in ("CARGO_HOME", "CLAUDE_CONFIG_DIR", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET"):
             self.env.pop(k, None)
         for name in SOURCES:
             self.age(name, -100)
 
     def cargo(self, body, folder=None):
-        write(os.path.join(folder or self.path, "cargo"), '#!/usr/bin/env bash\necho "$*" >> "%s"\n%s'
-              % (os.path.join(self.tmp, "calls").replace("\\", "/"), body))
+        write(os.path.join(folder or self.path, "cargo"), '#!/usr/bin/env bash\n[ "$*" != -vV ] || { echo "host: here"; '
+              'exit; }\necho "$*" >> "%s"\n%s' % (os.path.join(self.tmp, "calls").replace("\\", "/"), body))
 
     def calls(self):
         path = os.path.join(self.tmp, "calls")
@@ -61,7 +84,7 @@ class Build(Clone):
         self.cargo(BUILDS % "one")
         code, out = self.install("--build")
         self.assertEqual(code, 0, out)
-        self.assertEqual(self.calls(), ["build --release --locked"])
+        self.assertEqual(self.calls(), ["build --release --locked --target here"])
         self.assertEqual(self.bin(), ["hat", "stamp"])
         self.assertEqual(self.hat("resolve")[1], "one\n")
         self.assertFalse(os.path.exists(os.path.join(self.user, ".claude")))
@@ -99,6 +122,61 @@ class Build(Clone):
         self.assertEqual(self.bin(), [])
         self.assertPython()
 
+    def test_a_target_set_for_every_build_is_ignored(self):
+        self.cargo(BUILDS % "one")
+        self.install("--build")
+        self.cargo(BUILDS % "two")
+        self.env["CARGO_BUILD_TARGET"] = "elsewhere"
+        code, out = self.install("--build")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.hat("resolve")[1], "two\n")
+
+    def test_an_earlier_output_is_never_taken_as_new(self):
+        self.cargo(BUILDS % "one")
+        self.install("--build")
+        self.cargo("exit 0\n")  # says it built, and left nothing where it should
+        code, out = self.install("--build")
+        self.assertEqual(code, 1, out)
+        self.assertIn("no binary", out)
+        self.assertEqual(self.hat("resolve")[1], "one\n")  # still the previous one, with its own stamp
+
+    def assertNoRustAdvice(self, out):
+        self.assertIn(" bin can't be written", out.replace(os.path.join(self.clone, "bin").replace("\\", "/"), "bin"))
+        self.assertIn("install.sh --build", out)
+        self.assertNotIn("rustup", out)
+
+    def test_a_bin_folder_that_cannot_be_made(self):
+        self.cargo(BUILDS % "one")
+        write(os.path.join(self.clone, "bin"), "a file", 0o644)
+        code, out = self.install("--build")
+        self.assertEqual(code, 1, out)
+        self.assertNoRustAdvice(out)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.install("--global")[0], 0)
+        self.assertWired()
+
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "permissions don't apply")
+    def test_a_read_only_bin_folder(self):
+        self.cargo(BUILDS % "one")
+        os.makedirs(os.path.join(self.clone, "bin"), 0o555)
+        code, out = self.install("--build")
+        self.assertEqual(code, 1, out)
+        self.assertNoRustAdvice(out)
+
+    def test_a_built_binary_that_cannot_be_put_in_place(self):
+        for tool in ("cp", "mv"):
+            self.cargo(BUILDS % "one")
+            self.install("--build")
+            self.cargo(BUILDS % "two")
+            write(os.path.join(self.path, tool), "#!/usr/bin/env bash\necho 'Device or resource busy' >&2; exit 1\n")
+            code, out = self.install("--build")
+            os.remove(os.path.join(self.path, tool))
+            self.assertEqual(code, 1, out)
+            self.assertIn("in use", out)
+            self.assertNoRustAdvice(out)
+            self.assertEqual(self.bin(), ["hat", "stamp"])
+            self.assertEqual(self.hat("resolve")[1], "one\n")
+
     def test_no_cargo(self):
         code, out = self.install("--build")
         self.assertEqual(code, 1, out)
@@ -135,6 +213,18 @@ class Build(Clone):
         self.install("--global", "--check")
         self.install("--global", "--uninstall")
         self.assertEqual(self.calls(), [])
+
+
+@unittest.skipIf(os.name == "nt", "links need rights there")
+class HideCargo(unittest.TestCase):
+    def test_only_cargo_goes(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        for name in ("cargo", "mkdir"):
+            write(os.path.join(tmp, "bin", name), "#!/bin/sh\n")
+        path = hide_cargo(os.path.join(tmp, "bin"), os.path.join(tmp, "shadows"))
+        self.assertIsNone(shutil.which("cargo", path=path))
+        self.assertIsNotNone(shutil.which("mkdir", path=path))
 
 
 if __name__ == "__main__":
