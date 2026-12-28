@@ -113,8 +113,20 @@ class Fallback(Clone):
         code, out, err = self.hat("resolve-payload", stdin='{"cwd": "%s"}' % self.root.replace("\\", "/"))
         self.assertEqual((code, out.split("\t")[0]), (0, "shop"), err)
 
+    def test_a_binary_that_the_loader_rejects(self):
+        # What a Linux binary built against a newer glibc does: it exits 1 before reading stdin.
+        self.binary("echo 'version GLIBC_9.9 not found' >&2; exit 1\n")
+        self.assertPython()
+        code, out, err = self.hat("resolve-payload", stdin='{"cwd": "%s"}' % self.root.replace("\\", "/"))
+        self.assertEqual((code, out.split("\t")[0]), (0, "shop"), err)
+
+    def test_the_binarys_own_no_is_96_and_reads_as_1(self):
+        self.binary("echo why >&2; exit 96\n")
+        self.assertEqual(self.hat("resolve", self.root), (1, "", "why\n"))
+        self.assertEqual(self.hat("resolve", self.root, HAT_IMPL="rust"), (1, "", "why\n"))
+
     def test_any_other_failure_is_the_answer(self):
-        for code in (1, 2, 3, 96, 101, 134):
+        for code in (2, 3, 101, 134):
             self.binary("echo partial; echo why >&2; exit %d\n" % code)
             self.assertEqual(self.hat("resolve", self.root), (code, "partial\n", "why\n"))
 
@@ -129,8 +141,8 @@ class Impl(Clone):
         self.assertPython(HAT_IMPL="python")
 
     def test_rust_runs_the_binary(self):
-        self.binary("echo rust; exit 1\n")
-        self.assertEqual(self.hat("resolve", HAT_IMPL="rust"), (1, "rust\n", ""))
+        self.binary("echo rust; exit 2\n")
+        self.assertEqual(self.hat("resolve", HAT_IMPL="rust"), (2, "rust\n", ""))
 
     def refused(self, why):
         code, out, err = self.hat("resolve", self.root, HAT_IMPL="rust")
@@ -143,6 +155,8 @@ class Impl(Clone):
         self.age("Cargo.lock", 100)
         self.refused("install.sh --build")
         self.binary(b"\x7fELF\x00garbage\x00")
+        self.refused("install.sh --build")
+        self.binary("exit 1\n")
         self.refused("install.sh --build")
         self.binary("exit 97\n")
         self.refused("resolve is not ported")

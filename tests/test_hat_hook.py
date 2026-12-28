@@ -207,7 +207,7 @@ class Binary(Clone):
             self.assertEqual(json.load(f)["session_id"], "s1")
 
     def test_the_binary_saying_no_project_is_an_answer(self):
-        self.binary("exit 1\n")
+        self.binary("exit 96\n")
         p = self.hook()
         self.assertEqual((p.returncode, p.stdout), (0, ""))
 
@@ -216,7 +216,7 @@ class Binary(Clone):
         self.assertStarts(HAT_IMPL="python")
 
     def test_a_binary_that_fails_in_any_way(self):
-        for body in ("exit 97\n", "cat >/dev/null; exit 101\n", "echo x; kill -9 $$\n", "exit 2\n",
+        for body in ("exit 1\n", "exit 97\n", "cat >/dev/null; exit 101\n", "echo x; kill -9 $$\n", "exit 2\n",
                      b"\x7fELF\x00garbage\x00", b""):
             self.binary(body)
             self.assertStarts()

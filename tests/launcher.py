@@ -9,6 +9,7 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASH = shutil.which("bash") or "bash"
+BINARY = os.path.join(REPO, "bin", "hat.exe" if os.name == "nt" else "hat")
 PORTED = ("resolve", "resolve-payload")
 
 

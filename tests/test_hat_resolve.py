@@ -258,5 +258,32 @@ class Usage(Base):
         self.assertEqual(self.hat("resolve-payload", "a"), (2, b""))
 
 
+@unittest.skipUnless(os.environ.get("HAT_IMPL") == "rust", "needs the built binary: HAT_IMPL=rust")
+class Binary(Base):
+    """The exit codes scripts/hat.sh relies on, asked of the binary itself."""
+
+    def run_binary(self, *args, stdin=b"{}"):
+        """(exit code, stdout, how many bytes of stdin it read)."""
+        path = os.path.join(self.tmp, "stdin")
+        with open(path, "wb") as f:
+            f.write(stdin)
+        with open(path, "rb", buffering=0) as f:
+            p = subprocess.run([launcher.BINARY] + list(args), stdin=f, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, cwd=self.tmp, env=dict(os.environ, HAT_HOME=self.home), timeout=30)
+            return p.returncode, p.stdout, f.tell()
+
+    def test_its_no_is_96_never_1(self):
+        # 1 is what the system's loader exits with when the binary can't start.
+        self.register(self.root)
+        self.assertEqual(self.run_binary("resolve", self.tmp)[:2], (96, b""))
+        self.assertEqual(self.run_binary("resolve-payload", stdin=b"not json")[:2], (96, b""))
+        self.registry(b"\xff")
+        self.assertEqual(self.run_binary("resolve", self.root)[:2], (96, b""))
+
+    def test_what_is_not_ported_is_97_with_stdin_unread(self):
+        for args in ((), ("",), ("project", "list"), ("context", "x"), ("telemetry", "hook"), ("no-such-command",)):
+            self.assertEqual(self.run_binary(*args), (97, b"", 0), args)
+
+
 if __name__ == "__main__":
     unittest.main()
