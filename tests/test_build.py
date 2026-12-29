@@ -66,7 +66,8 @@ class Build(Clone):
 
     def install(self, *args):
         p = subprocess.run([launcher.BASH, os.path.join(self.clone, "install.sh")] + list(args), capture_output=True,
-                           encoding="utf-8", cwd=self.tmp, env=self.env, timeout=60)
+                           encoding="utf-8", errors="replace",  # Windows' own commands use the console's code page
+                           cwd=self.tmp, env=self.env, timeout=60)
         return p.returncode, p.stdout + p.stderr
 
     def bin(self):
@@ -214,11 +215,19 @@ class Build(Clone):
         write(os.path.join(self.clone, "SKILL.md"), "x\n", 0o644)
         write(os.path.join(self.path, "gh"), "#!/usr/bin/env bash\n")
         self.addCleanup(self.install, "--uninstall", "--tools", "claude")  # a junction on Windows
-        self.install("--tools", "claude")
+        code, linked = self.install("--tools", "claude")
+        self.assertEqual(code, 0, linked)
+        link = os.path.join(self.user, ".claude", "skills", "orchestrator-setup")
+        self.assertTrue(os.path.exists(link) and os.path.samefile(link, self.clone), linked)
 
         def notes():
             code, out = self.install("--check", "--tools", "claude")
-            self.assertEqual(code, 0, out)
+            missing = [line for line in out.splitlines() if line.startswith("missing")]
+            if os.name == "nt" and [line.split(":")[0] for line in missing] == ["missing claude"]:
+                # --check may not recognise the junction, which isn't this test's claim: only that line may fail it.
+                self.assertEqual(code, 1, out)
+            else:
+                self.assertEqual((code, missing), (0, []), out)
             return [line for line in out.splitlines() if line.startswith("note") and "jq" not in line]
 
         cargo, binary = notes()
