@@ -223,11 +223,7 @@ class Build(Clone):
         def notes():
             code, out = self.install("--check", "--tools", "claude")
             missing = [line for line in out.splitlines() if line.startswith("missing")]
-            if os.name == "nt" and [line.split(":")[0] for line in missing] == ["missing claude"]:
-                # --check may not recognise the junction, which isn't this test's claim: only that line may fail it.
-                self.assertEqual(code, 1, out)
-            else:
-                self.assertEqual((code, missing), (0, []), out)
+            self.assertEqual((code, missing), (0, []), out)
             return [line for line in out.splitlines() if line.startswith("note") and "jq" not in line]
 
         cargo, binary = notes()
@@ -241,6 +237,54 @@ class Build(Clone):
         self.age("Cargo.lock", 100)
         self.assertEqual(notes(), [binary])
         self.assertEqual(len(self.calls()), 1)  # --check never builds
+
+    def link(self):
+        """Where the setup skill goes, in a home with a space, like the clone; and a stub gh for --check."""
+        self.user = os.path.join(self.tmp, "my user")
+        os.makedirs(self.user)
+        self.env.update(HOME=self.user, USERPROFILE=self.user)
+        write(os.path.join(self.clone, "SKILL.md"), "x\n", 0o644)
+        write(os.path.join(self.path, "gh"), "#!/usr/bin/env bash\n")
+        return os.path.join(self.user, ".claude", "skills", "orchestrator-setup")
+
+    def files(self, root):
+        out = {}
+        for folder, _, names in os.walk(root):
+            for name in names:
+                with open(os.path.join(folder, name), "rb") as f:
+                    out[os.path.relpath(os.path.join(folder, name), root)] = f.read()
+        return out
+
+    def test_the_setup_skill_is_linked_replaced_and_unlinked(self):
+        link, before = self.link(), self.files(self.clone)
+        self.addCleanup(self.install, "--uninstall", "--tools", "claude")  # a junction on Windows
+        for _ in range(2):  # the second one replaces its own link
+            code, out = self.install("--tools", "claude")
+            self.assertEqual(code, 0, out)
+            self.assertTrue(os.path.exists(link) and os.path.samefile(link, self.clone), out)
+            code, out = self.install("--check", "--tools", "claude")
+            self.assertEqual(code, 0, out)
+            self.assertIn("ok      claude", out)
+            self.assertEqual(self.files(self.clone), before)
+        code, out = self.install("--uninstall", "--tools", "claude")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(os.path.lexists(link), out)
+        self.assertEqual(self.files(self.clone), before)
+        code, out = self.install("--check", "--tools", "claude")
+        self.assertEqual(code, 1, out)
+        self.assertIn("missing claude", out)
+
+    def test_a_real_folder_in_the_links_place_is_refused_and_kept(self):
+        link = self.link()
+        write(os.path.join(link, "SKILL.md"), "mine\n", 0o644)
+        for args in ([], ["--uninstall"]):
+            code, out = self.install("--tools", "claude", *args)
+            self.assertEqual(code, 1, out)
+            self.assertIn("not a link", out)
+            self.assertEqual(self.files(link), {"SKILL.md": b"mine\n"})
+        code, out = self.install("--check", "--tools", "claude")
+        self.assertEqual(code, 1, out)
+        self.assertIn("missing claude", out)
 
     def test_check_and_uninstall_never_build(self):
         self.cargo(BUILDS % "one")
