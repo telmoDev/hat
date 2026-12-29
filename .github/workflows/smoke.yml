@@ -25,9 +25,12 @@ jobs:
         env:
           HAT_IMPL: python
       - name: Build the Rust binary
+        id: build
+        if: ${{ !cancelled() }}  # also after a failed Python suite: the job is red either way, and this says more
         shell: bash
         run: bash install.sh --build
       - name: The ported commands again, in Rust
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
         env:
           HAT_IMPL: rust
