@@ -20,6 +20,11 @@ into the new version's section.
   **Workspaces:** nothing. On each machine, install Rust and run `bash install.sh --global` in the clone; until then
   hat runs in Python.
 
+- `bash install.sh` could not link the setup skill on Windows ("The filename, directory name, or volume label syntax is
+  incorrect") and now does: Git Bash garbled the quoted paths it gave to `cmd`. Finding and removing the link had the
+  same fault.
+  **Workspaces:** nothing.
+
 ## v0.9.2 — 2026-11-11
 
 - `pre-pr-pass.sh` checks test-first per line of history: from each code commit it walks back through first

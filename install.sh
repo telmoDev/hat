@@ -85,10 +85,12 @@ fi
 if [ $build = yes ]; then build_binary && exit 0; exit 1; fi
 windows=no; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) windows=yes ;; esac
 winpath() { (cd "$1" && pwd -W) | sed 's#/#\\#g'; }
+winlink() { printf '%s\\%s\n' "$(winpath "$(dirname "$1")")" "$(basename "$1")"; }  # the link, not its target
+# Windows' commands get each path as its own argument: quotes inside an argument reach cmd as \", which it rejects.
 
 is_link() { # a symlink, or on Windows a junction
   [ -L "$1" ] && return 0
-  [ $windows = yes ] && [ -d "$1" ] && cmd //c "fsutil reparsepoint query \"$(winpath "$1")\"" >/dev/null 2>&1
+  [ $windows = yes ] && [ -d "$1" ] && fsutil reparsepoint query "$(winlink "$1")" >/dev/null 2>&1
 }
 
 if [ $check = yes ]; then
@@ -96,7 +98,7 @@ if [ $check = yes ]; then
   echo "version $(cat "$src/VERSION" 2>/dev/null || echo unreleased) ($(git -C "$src" describe --tags --always 2>/dev/null || echo "not a git checkout"))"
   for t in ${tools//,/ }; do
     case "$t" in claude) dst="$HOME/.claude/skills/orchestrator-setup" ;; codex) dst="$HOME/.agents/skills/orchestrator-setup" ;; *) echo "install: unknown tool $t" >&2; exit 2 ;; esac
-    if is_link "$dst" && [ -f "$dst/SKILL.md" ] && [ "$(cd "$dst" && pwd -P)" = "$(cd "$src" && pwd -P)" ]; then echo "ok      $t: $dst"; else echo "missing $t: $dst"; status=1; fi
+    if is_link "$dst" && [ -f "$dst/SKILL.md" ] && [ "$dst" -ef "$src" ]; then echo "ok      $t: $dst"; else echo "missing $t: $dst"; status=1; fi
   done
   for c in git gh perl; do command -v $c >/dev/null 2>&1 && echo "ok      $c" || { echo "missing $c"; status=1; }; done
   py=""; for c in python3 python "py -3"; do $c -c 'import sys; sys.exit(sys.version_info < (3, 8))' >/dev/null 2>&1 && { py=$c; break; }; done
@@ -119,12 +121,14 @@ for t in ${tools//,/ }; do
   dst="$dir/orchestrator-setup"
   if [ -e "$dst" ] || [ -L "$dst" ]; then
     is_link "$dst" || { echo "install: $dst exists and is not a link; move it away first" >&2; exit 1; }
-    if [ $windows = yes ] && [ ! -L "$dst" ]; then cmd //c "rmdir \"$(winpath "$dst")\"" >/dev/null; else rm "$dst"; fi
+    # rmdir without /s removes the junction, never what it leads to; its exit code doesn't always tell a failure.
+    if [ $windows = yes ]; then cmd //c rmdir "$(winlink "$dst")" || true; else rm "$dst"; fi
+    if [ -e "$dst" ] || [ -L "$dst" ]; then echo "install: $dst could not be removed" >&2; exit 1; fi
   fi
   [ $uninstall = yes ] && { echo "removed $dst"; continue; }
   mkdir -p "$dir"
   if [ $windows = yes ]; then
-    cmd //c "mklink /J \"$(winpath "$dir")\\orchestrator-setup\" \"$(winpath "$src")\"" >/dev/null
+    cmd //c mklink //J "$(winlink "$dst")" "$(winpath "$src")" >/dev/null
   else
     ln -s "$src" "$dst"
   fi
