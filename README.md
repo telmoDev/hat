@@ -21,7 +21,8 @@ below), on **macOS, Linux and Windows**. Your repositories carry no hat file: ea
 
 - **One install, one update.** `bash install.sh --global` adds hat's hooks to `~/.claude/settings.json`, its
   agents and two skills, and a short note to `~/.claude/CLAUDE.md`; it keeps every setting of yours and
-  `--uninstall` removes exactly what it added. Updating is a `git pull` of the clone.
+  `--uninstall` removes exactly what it added. Updating is a `git pull` of the clone, then
+  `bash install.sh --build` when Rust code changed; until you run it, hat works in Python.
 - **Projects, apart.** `hat.py project add` registers a project (a repo, or the folder that holds several).
   Its memory, task files, config, own rules, telemetry and session handoff live in `~/.hat/projects/<id>/`,
   a local git repo, so its history is kept. Outside a registered project hat adds nothing to a session.
@@ -69,8 +70,40 @@ that adds context or claims to save tokens has to beat the measured baseline, or
 
 - git and the GitHub CLI (`gh`), authenticated.
 - bash and Python 3.8+ (3.11+ to validate the Codex TOML files).
+- Rust 1.87+, to build hat's binary (below).
 - Windows: Git for Windows, whose Git Bash runs the scripts. For Codex, put Git's `bin` folder on `PATH`
   so `bash` resolves from its hooks. Python may be `py -3` or `python`.
+
+### Rust
+
+hat's commands are being ported from Python to Rust, which starts faster. The hooks that run all through a session
+gain part of that for now, because most of what they do is still Python. The binary is built on your machine, from the clone. Python is still required: it runs the
+commands not ported yet, and every command when the binary is missing or older than its sources, so hat never stops
+working for lack of it.
+
+1. Install a C compiler and [Rust](https://rustup.rs). Accept rustup's default answers. If you have a Rust older than
+   1.87, run `rustup update` instead.
+
+   macOS (the first command opens a dialog and returns at once: wait for that installation to finish before the
+   second one; an "already installed" error is fine):
+
+   ```bash
+   xcode-select --install
+   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+   ```
+
+   Linux (Debian and Ubuntu; elsewhere, your distribution's C compiler and curl):
+
+   ```bash
+   sudo apt install build-essential curl
+   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+   ```
+
+   Windows: run `rustup-init.exe` from https://rustup.rs and accept the Visual Studio C++ prerequisites it offers.
+
+2. Open a new terminal, so `cargo` is on the `PATH`.
+3. In the clone (*Install*, below), `bash install.sh --global` builds the binary into `bin/` and installs hat. After a
+   `git pull` that changes Rust code, `bash install.sh --build` builds it again.
 
 ## Install
 
@@ -89,7 +122,7 @@ url=https://github.com/telmoDev/hat.git
 tag=$(git ls-remote --tags --refs --sort=-v:refname "$url" 'v*' | head -1 | sed 's#.*refs/tags/##')
 git clone --branch "$tag" "$url" ~/orchestrator-setup
 cd ~/orchestrator-setup
-bash install.sh --global          # hooks, agents, skills and a note in ~/.claude, for every project
+bash install.sh --global          # builds hat; hooks, agents, skills and a note in ~/.claude, for every project
 python3 scripts/hat.py doctor     # everything ok?
 cd <your project> && python3 ~/orchestrator-setup/scripts/hat.py project add
 ```
@@ -109,9 +142,10 @@ Update: `git fetch --tags && git checkout vX.Y.Z` in the clone (read `CHANGELOG.
 ## Repository
 
 - `SKILL.md`: what the setup skill does and what it asks before writing.
-- `scripts/`: `hat.py` (projects, status, doctor, migrate), `hat_install.py` (the global install),
-  `hat-hook.sh` (the one entry of the global hooks), `build_guide.py`; for the per-project layer `scaffold.sh`,
-  `update.sh`, `migrate.sh`, `agent-to-codex.py`; `benchmark.py`.
+- `src/`, `Cargo.toml`: the `hat` binary, with the commands ported to Rust.
+- `scripts/`: `hat.sh` (runs a hat command, in Rust or in Python), `hat.py` (projects, status, doctor, migrate),
+  `hat_install.py` (the global install), `hat-hook.sh` (the one entry of the global hooks), `build_guide.py`; for the
+  per-project layer `scaffold.sh`, `update.sh`, `migrate.sh`, `agent-to-codex.py`; `benchmark.py`.
 - `guide/`: what every project shares under the global install: the guide, the rules template, the agents and
   skills, built from `templates/` by `build_guide.py`.
 - `templates/`: the per-project layer, and the scripts and hooks both installs run.

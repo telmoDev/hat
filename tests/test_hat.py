@@ -7,14 +7,11 @@ import hashlib
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 import unittest
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
-HAT = os.path.join(REPO, "scripts", "hat.py")
+import launcher
 
 
 def snapshot(root):
@@ -36,7 +33,7 @@ class Registry(unittest.TestCase):
         os.makedirs(self.work)
 
     def hat(self, *args, cwd=None):
-        p = subprocess.run([sys.executable, HAT] + list(args), capture_output=True, encoding="utf-8",
+        p = subprocess.run(launcher.command(*args), capture_output=True, encoding="utf-8",
                            cwd=cwd or self.work, env=dict(os.environ, HAT_HOME=self.home), timeout=30)
         return p.returncode, p.stdout.strip(), p.stderr.strip()
 

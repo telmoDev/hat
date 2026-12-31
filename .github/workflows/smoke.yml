@@ -22,3 +22,31 @@ jobs:
       - name: Scaffold a workspace and run the gate
         shell: bash
         run: bash tests/smoke.sh
+        env:
+          HAT_IMPL: python
+      - name: Build the Rust binary
+        id: build
+        if: ${{ !cancelled() }}  # also after a failed Python suite: the job is red either way, and this says more
+        shell: bash
+        run: bash install.sh --build
+      - name: The ported commands again, in Rust
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        env:
+          HAT_IMPL: rust
+        run: python -m unittest tests.test_hat_resolve tests.test_hat tests.test_hat_hook
+      - name: Rust format, lints and oldest supported version
+        if: runner.os == 'Linux'
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          oldest=$(sed -n 's/^rust-version = "\([0-9.]*\)".*/\1/p' Cargo.toml)
+          rustup toolchain install "$oldest" --profile minimal
+          cargo "+$oldest" check --locked
+
+  readme-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Follow the README's Linux steps in a bare Ubuntu
+        run: docker run --rm -v "$PWD:/src:ro" ubuntu:24.04 bash /src/tests/readme-linux.sh

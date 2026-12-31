@@ -11,6 +11,20 @@ into the new version's section.
 
 ## Unreleased
 
+- hat's commands start moving from Python to Rust, first the one every hook runs: `hat resolve` (and
+  `resolve-payload`). New prerequisite: Rust 1.87+ (README › *Rust*); Python 3.8+ is still required. `bash install.sh
+  --global` now builds the binary into the clone's `bin/`, and `bash install.sh --build` builds it alone.
+  `scripts/hat.sh` is the one entry for hat's commands: it runs the binary when it is newer than its sources, and the
+  same command in Python when it is missing, stale or broken, so an install without Rust keeps working as before.
+  `HAT_IMPL=python` or `HAT_IMPL=rust` forces one of them.
+  **Workspaces:** nothing. On each machine, install Rust and run `bash install.sh --global` in the clone; until then
+  hat runs in Python.
+
+- `bash install.sh` could not link the setup skill on Windows ("The filename, directory name, or volume label syntax is
+  incorrect") and now does: Git Bash garbled the quoted paths it gave to `cmd`. Finding and removing the link had the
+  same fault.
+  **Workspaces:** nothing.
+
 ## v0.9.2 — 2026-11-11
 
 - `pre-pr-pass.sh` checks test-first per line of history: from each code commit it walks back through first

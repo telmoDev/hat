@@ -175,12 +175,6 @@ class Install(Base):
         with open(os.path.join(self.home, ".codex", "AGENTS.md"), encoding="utf-8") as f:
             self.assertIn("<!-- hat:begin -->", f.read())
 
-    def test_install_sh_global_runs_it(self):
-        p = subprocess.run([shutil.which("bash") or "bash", os.path.join(REPO, "install.sh"), "--global"],
-                           capture_output=True, encoding="utf-8", env=self.env, timeout=60)
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertTrue(any(HOOK in c for c in self.commands("SessionStart")))
-
 
 class ConfigDirs(Base):
     """Several Claude Code accounts on one machine (CLAUDE_CONFIG_DIR): one hat, one ~/.hat, wired into each."""
