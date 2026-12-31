@@ -153,5 +153,6 @@ Windows; for Codex, its `bin` folder on `PATH`) and Python may be `py -3` or `py
 | Large-task review (step 4) | read `<hat>/guide/skills/pre-pr-review/SKILL.md` and follow it | the same |
 | Compaction | `autoCompactWindow` in `~/.claude/settings.json`: the install proposes 150k and an idle compaction from 100k, never sets them without the user's yes | `~/.codex/config.toml`: `model_auto_compact_token_limit` |
 | Attribution off (only with `ATTRIBUTION="refuse"`) | `push-pr.sh` refuses it; `attribution` in `~/.claude/settings.json` stays the user's | `push-pr.sh` refuses it |
+| Push guard: a direct `git push` or `gh pr merge` is refused (off with `PUSH_GUARD="off"` in `<state>/config`, the user's call) | `~/.claude/settings.json` › PreToolUse | the same hook in `~/.codex/hooks.json`, once the user trusts it in `/hooks` (not yet run on a real install) |
 | Agent run figures (tokens, duration) | recorded by the telemetry hooks in `<state>/telemetry.db`: `telemetry.py report`, never copied into the run log | not recorded yet (Codex payloads unverified): the run log notes what the subagent's thread shows, otherwise `not reported` |
 | Measure | `/usage` (share by skill, subagent, plugin, MCP) | `/status` |
