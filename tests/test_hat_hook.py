@@ -8,13 +8,14 @@ import os
 import shutil
 import sqlite3
 import subprocess
-import sys
 import tempfile
 import unittest
 
+import launcher
+from test_hat_sh import Clone
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-HAT = os.path.join(REPO, "scripts", "hat.py")
 HOOK = os.path.join(REPO, "scripts", "hat-hook.sh")
 BASH = shutil.which("bash") or "bash"
 
@@ -36,7 +37,7 @@ class Base(unittest.TestCase):
             self.env.pop(k, None)
 
     def hat(self, *args, cwd=None, stdin=""):
-        p = subprocess.run([sys.executable, HAT] + list(args), input=stdin, capture_output=True, encoding="utf-8",
+        p = subprocess.run(launcher.command(*args), input=stdin, capture_output=True, encoding="utf-8",
                            cwd=cwd or self.root, env=self.env, timeout=30)
         return p.returncode, p.stdout, p.stderr
 
@@ -182,6 +183,51 @@ class Home(Base):
         code, _, err = self.hat("commit", "x", cwd=elsewhere)
         self.assertEqual(code, 1)
         self.assertIn("not in a hat project", err)
+
+
+class Binary(Clone):
+    """The hook with the Rust binary present, missing or broken: the session always gets its project."""
+
+    def hook(self, cwd=None, **env):
+        payload = json.dumps({"cwd": cwd or self.root, "session_id": "s1", "source": "startup"})
+        return subprocess.run([BASH, os.path.join(self.clone, "scripts", "hat-hook.sh"), "context"], input=payload,
+                              capture_output=True, encoding="utf-8", env=dict(self.env, **env), cwd=self.tmp,
+                              timeout=60)
+
+    def assertStarts(self, **env):
+        p = self.hook(**env)
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        self.assertIn("hat project shop", p.stdout)
+
+    def test_it_asks_the_binary(self):
+        self.binary('cat > "%s/seen"; printf "shop\\t%s\\t%s\\n"\n'
+                    % tuple(p.replace("\\", "/") for p in (self.tmp, self.root, self.home)))
+        self.assertStarts()
+        with open(os.path.join(self.tmp, "seen"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["session_id"], "s1")
+
+    def test_the_binary_saying_no_project_is_an_answer(self):
+        self.binary("exit 96\n")
+        p = self.hook()
+        self.assertEqual((p.returncode, p.stdout), (0, ""))
+
+    def test_no_binary(self):
+        self.assertStarts()
+        self.assertStarts(HAT_IMPL="python")
+
+    def test_a_binary_that_fails_in_any_way(self):
+        for body in ("exit 1\n", "exit 97\n", "cat >/dev/null; exit 101\n", "echo x; kill -9 $$\n", "exit 2\n",
+                     b"\x7fELF\x00garbage\x00", b""):
+            self.binary(body)
+            self.assertStarts()
+
+    def test_rust_only_says_that_the_binary_failed_and_never_blocks(self):
+        for body in (None, "exit 101\n"):
+            if body:
+                self.binary(body)
+            p = self.hook(HAT_IMPL="rust")
+            self.assertEqual((p.returncode, p.stdout), (1, ""))  # not 2, which blocks
+            self.assertIn("HAT_IMPL=rust", p.stderr)
 
 
 if __name__ == "__main__":

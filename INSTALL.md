@@ -26,8 +26,22 @@ Find out, without asking when you can check it yourself:
 | GitHub CLI | `gh --version` | macOS `brew install gh` · Linux https://github.com/cli/cli#installation · Windows `winget install --id GitHub.cli -e` |
 | gh logged in | `gh auth status` | the person runs `gh auth login` themself (interactive). In Claude Code they can type `! gh auth login` |
 | Python 3.8+ | `python3 --version` (Windows: `py -3 --version` or `python --version`) | macOS `brew install python` · Linux `sudo apt install python3` · Windows `winget install --id Python.Python.3.12 -e` |
+| Rust 1.87+ | `cargo --version` (or `~/.cargo/bin/cargo --version`) | a C compiler, then Rust; see below |
 | perl | `perl -v` | ships with macOS, Git Bash and most Linux; else the distro's package |
 | jq (optional) | `jq --version` | not required: without it the hooks print plain text |
+
+**Rust** builds hat's binary: its commands are being ported from Python, which is still required and runs whatever the
+binary can't. Without Rust hat works, only slower, so if the person prefers not to install it, go on. Otherwise give
+them the commands for their OS (they ask for a password or a confirmation):
+
+- macOS: `xcode-select --install`, which opens a dialog and returns at once: wait for that installation to finish (an
+  "already installed" error is fine). Then `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`
+- Linux: `sudo apt install build-essential curl` (or the distro's C compiler and curl), then
+  `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`
+- Windows: run `rustup-init.exe` from https://rustup.rs and accept the Visual Studio C++ prerequisites.
+- Any OS, with a Rust older than 1.87: `rustup update`
+
+Then open a new terminal, so `cargo` is on the `PATH`.
 
 If the machine has **more than one GitHub account** in `gh auth status`, tell the person: the orchestrator's
 push script can use a wrapper for the right account (`GIT_WRAPPER`, set up later per workspace).
@@ -60,12 +74,13 @@ exactly that. Install only on their yes:
 
 ```bash
 bash install.sh                      # the orchestrator-setup skill, as before
-bash install.sh --global             # hat for every project
+bash install.sh --global             # builds the Rust binary, and installs hat for every project
 python3 scripts/hat.py doctor        # must end in "ok"
 ```
 
-If it says a file exists and isn't hat's, show the person the path and ask before moving it. Fix every
-`problem` line of `doctor` before you go on.
+If it says the Rust binary was not built, hat is installed and works in Python: fix the cause it prints (step 2) and
+run `bash install.sh --build`. If it says a file exists and isn't hat's, show the person the path
+and ask before moving it. Fix every `problem` line of `doctor` before you go on.
 
 ## 5. Tell the person how to work with it
 
@@ -77,8 +92,8 @@ Read `USAGE.md` in the clone and tell the person, in at most 15 lines:
 - a workspace already set up the per-project way: `hat.py migrate <workspace> --dry-run`, then without it,
   review `rules.md` together, then `--cleanup`;
 - `hat.py status` (every project) and `hat.py doctor` (the install);
-- how to update (`git checkout` of a newer tag, then `bash install.sh --global`) and uninstall
-  (`bash install.sh --global --uninstall`; projects' state stays in `~/.hat`);
+- how to update (`git checkout` of a newer tag, then `bash install.sh --global`; after a `git pull` that
+  changes Rust code, `bash install.sh --build`) and uninstall (`bash install.sh --global --uninstall`; projects' state stays in `~/.hat`);
 - anything still missing (a login, a prerequisite) and who has to do it.
 
 Then offer to register the project they are in.
