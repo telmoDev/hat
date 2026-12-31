@@ -11,6 +11,15 @@ into the new version's section.
 
 ## Unreleased
 
+- Push guard: in a project registered with hat, a direct `git push` or `gh pr merge` is denied before it runs, with
+  the way to publish (`push-pr.sh`, after the pre-PR gate). Until now only the guide said so. One rule
+  (`scripts/push_guard.py`) for Claude Code and Codex, wired by the global install into `~/.claude/settings.json` and,
+  when Codex is set up, `~/.codex/hooks.json` (review it there with `/hooks`; built from Codex's docs, not yet run on
+  a real install). It reads the command, so a push inside a script isn't seen: keep the base branches protected on
+  the server. `PUSH_GUARD="off"` in the project's `config` turns it off.
+  **Workspaces:** nothing in a per-project workspace, which doesn't get the guard. For the global install, run
+  `bash install.sh --global` again (`hat doctor` reports the missing hook until then).
+
 ## v0.9.2 — 2026-11-11
 
 - `pre-pr-pass.sh` checks test-first per line of history: from each code commit it walks back through first

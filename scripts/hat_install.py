@@ -5,10 +5,11 @@
   python3 scripts/hat_install.py check       (bash install.sh --global --check)
 install adds to ~/.claude/settings.json (or $CLAUDE_CONFIG_DIR's, for another account: each account gets its own
 wiring, all of them one hat and one ~/.hat) the hooks that call scripts/hat-hook.sh (they act only in registered
-projects), a short pointer block to ~/.claude/CLAUDE.md (and ~/.codex/AGENTS.md when Codex is set up), the agents
+projects), a short pointer block to ~/.claude/CLAUDE.md, the agents
 guide/agents/hat-*.md to ~/.claude/agents/, and links from ~/.claude/skills/ and ~/.agents/skills/ to guide/skills/.
+When Codex is set up (~/.codex), it gets the pointer in AGENTS.md and the push guard in hooks.json.
 Everything it adds is recorded in ~/.hat/install.json, and uninstall removes exactly that. It keeps every other
-setting, backs settings.json up before its first change, and refuses, changing nothing, when a file it would write
+setting, backs settings.json and hooks.json up before its first change, and refuses, changing nothing, when a file it would write
 already exists and isn't its own. Compaction settings are only proposed: they stay the user's. Standard library
 only, no network, no model calls.
 """
@@ -45,7 +46,10 @@ HOOKS = [
     ("SubagentStop", None, "telemetry", "hook claude", 5),
     ("PostToolUse", "Agent|Task", "telemetry", "hook claude", 5),
     ("PostToolUseFailure", "Agent|Task", "telemetry", "hook claude", 5),
+    ("PreToolUse", "Bash", "push-guard", "", 10),
 ]
+# The ones Codex gets too, in ~/.codex/hooks.json: the same command. The others read Claude Code's own payloads.
+CODEX_HOOKS = [h for h in HOOKS if h[2] == "push-guard"]
 
 
 def home(*parts):
@@ -189,6 +193,58 @@ def remove_block(path):
     write(path, before + after)
 
 
+def codex_hooks_path():
+    """~/.codex/hooks.json, shared by every Claude Code account; None when Codex isn't set up."""
+    return home(".codex", "hooks.json") if os.path.isdir(home(".codex")) else None
+
+
+def load_json(path):
+    """The JSON object in path ({} when absent or empty). ValueError when it holds anything else."""
+    text = read(path)
+    data = json.loads(text) if text and text.strip() else {}
+    if not isinstance(data, dict) or not isinstance(data.get("hooks", {}), dict):
+        raise ValueError("not a hooks file")
+    return data
+
+
+def add_hooks(settings, wanted, extra):
+    """Add to settings the hooks it lacks; returns what it added, as [event, command]."""
+    hooks, added = settings.setdefault("hooks", {}), []
+    for event, matcher, hook, args, timeout in wanted:
+        cmd = command(hook, args)
+        if any(h.get("command") == cmd for g in hooks.get(event, []) for h in g.get("hooks", [])):
+            continue
+        group = {"matcher": matcher} if matcher else {}
+        group["hooks"] = [dict({"type": "command", "command": cmd, "timeout": timeout}, **extra)]
+        hooks.setdefault(event, []).append(group)
+        added.append([event, cmd])
+    return added
+
+
+def remove_hooks(settings, ours):
+    """Take out of settings the hooks whose command is in ours, and the groups and events left empty."""
+    hooks = settings.get("hooks", {})
+    for event in list(hooks):
+        groups = []
+        for g in hooks[event]:
+            g["hooks"] = [h for h in g.get("hooks", []) if h.get("command") not in ours]
+            if g["hooks"]:
+                groups.append(g)
+        if groups:
+            hooks[event] = groups
+        else:
+            del hooks[event]
+    if not hooks:
+        settings.pop("hooks", None)
+
+
+def backup(path, label):
+    dst = hat_home("backup", "%s.%s" % (label, datetime.datetime.now().strftime("%Y%m%d-%H%M%S")))
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.copy2(path, dst)
+    return dst
+
+
 def install():
     data, cdir = load_all(), claude_dir()
     m = manifest(data, cdir)
@@ -198,26 +254,25 @@ def install():
               + "\n  ".join(bad))
         return 1
     settings_path = os.path.join(cdir, "settings.json")
-    text = read(settings_path)
-    settings = json.loads(text) if text and text.strip() else {}
-    hooks = settings.setdefault("hooks", {})
-    added = []
-    for event, matcher, hook, args, timeout in HOOKS:
-        cmd = command(hook, args)
-        if any(h.get("command") == cmd for g in hooks.get(event, []) for h in g.get("hooks", [])):
-            continue
-        group = {"matcher": matcher} if matcher else {}
-        group["hooks"] = [{"type": "command", "command": cmd, "timeout": timeout, "shell": "bash"}]
-        hooks.setdefault(event, []).append(group)
-        added.append([event, cmd])
+    codex_path, path = codex_hooks_path(), settings_path
+    try:
+        settings = load_json(path)
+        path = codex_path
+        codex = load_json(path) if path else {}
+    except ValueError as err:
+        print("hat install: refused, nothing changed: %s can't be read (%s); fix it first." % (path, err))
+        return 1
+    added = add_hooks(settings, HOOKS, {"shell": "bash"})
     if added:
-        if text is not None and not m.get("backup"):
-            stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-            m["backup"] = hat_home("backup", "%s-settings.json.%s" % (os.path.basename(cdir).lstrip("."), stamp))
-            os.makedirs(os.path.dirname(m["backup"]), exist_ok=True)
-            shutil.copy2(settings_path, m["backup"])
+        if os.path.exists(settings_path) and not m.get("backup"):
+            m["backup"] = backup(settings_path, os.path.basename(cdir).lstrip(".") + "-settings.json")
         write(settings_path, json.dumps(settings, indent=2) + "\n")
         m["hooks"] += added
+    codex_added = add_hooks(codex, CODEX_HOOKS, {}) if codex_path else []
+    if codex_added:
+        if os.path.exists(codex_path):
+            backup(codex_path, "codex-hooks.json")
+        write(codex_path, json.dumps(codex, indent=2) + "\n")
     for path in [os.path.join(cdir, "CLAUDE.md")] + ([home(".codex", "AGENTS.md")] if os.path.isdir(home(".codex")) else []):
         if add_block(path) and path not in m["blocks"]:
             m["blocks"].append(path)
@@ -240,6 +295,9 @@ def install():
     save_all(data)
     print("hat installed for every project in %s (%d hooks added, %d agents, %d skills linked)."
           % (cdir, len(added), len(agents()), len(skills())))
+    if codex_added:
+        print("Codex: the push guard is in %s. Codex skips it until you review and trust it: open /hooks there."
+              % codex_path)
     if "autoCompactWindow" not in settings:
         print("Proposed, not set: \"autoCompactWindow\": 150000 in %s/settings.json, and the env "
               % cdir + 
@@ -256,21 +314,20 @@ def uninstall():
     text = read(settings_path)
     if text and m["hooks"]:
         settings = json.loads(text)
-        ours = {cmd for _, cmd in m["hooks"]}
-        hooks = settings.get("hooks", {})
-        for event in list(hooks):
-            groups = []
-            for g in hooks[event]:
-                g["hooks"] = [h for h in g.get("hooks", []) if h.get("command") not in ours]
-                if g["hooks"]:
-                    groups.append(g)
-            if groups:
-                hooks[event] = groups
-            else:
-                del hooks[event]
-        if not hooks:
-            settings.pop("hooks", None)
+        remove_hooks(settings, {cmd for _, cmd in m["hooks"]})
         write(settings_path, json.dumps(settings, indent=2) + "\n")
+    codex_path = codex_hooks_path()
+    if codex_path and os.path.exists(codex_path) and not data["installs"]:  # stays while another account uses hat
+        try:
+            codex = load_json(codex_path)
+            before = json.dumps(codex)
+            remove_hooks(codex, {command(h, a) for _, _, h, a, _ in CODEX_HOOKS})
+            if not codex:
+                os.remove(codex_path)
+            elif json.dumps(codex) != before:
+                write(codex_path, json.dumps(codex, indent=2) + "\n")
+        except ValueError:
+            print("hat uninstall: %s can't be read: take hat's push-guard hook out of it by hand." % codex_path)
     for path in m["blocks"]:
         if path not in shared:  # ~/.codex/AGENTS.md stays while another account uses hat
             remove_block(path)
@@ -295,6 +352,13 @@ def missing(cdir=None):
         cmds = {h.get("command") for gs in json.loads(text).get("hooks", {}).values() for g in gs
                 for h in g.get("hooks", [])}
     out += ["hook %s %s" % (e, command(h, a)) for e, _, h, a, _ in HOOKS if command(h, a) not in cmds]
+    if codex_hooks_path():
+        try:
+            have = load_json(codex_hooks_path()).get("hooks", {})
+        except ValueError:
+            have = {}
+        out += ["hook %s in %s" % (e, codex_hooks_path()) for e, _, h, a, _ in CODEX_HOOKS
+                if command(h, a) not in {x.get("command") for g in have.get(e, []) for x in g.get("hooks", [])}]
     if BEGIN not in (read(os.path.join(cdir, "CLAUDE.md")) or ""):
         out.append("pointer in %s/CLAUDE.md" % cdir)
     out += [path for _, path, _ in targets(cdir) if not os.path.exists(path)]
