@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 INSTALL = os.path.join(REPO, "scripts", "hat_install.py")
 HOOK = os.path.join(REPO, "scripts", "hat-hook.sh").replace("\\", "/")
-EVENTS = ("SessionStart", "SessionEnd", "SubagentStart", "SubagentStop", "PostToolUse", "PostToolUseFailure")
+EVENTS = ("PreToolUse", "SessionStart", "SessionEnd", "SubagentStart", "SubagentStop", "PostToolUse", "PostToolUseFailure")
 
 
 def snapshot(root):
@@ -175,6 +175,67 @@ class Install(Base):
         with open(os.path.join(self.home, ".codex", "AGENTS.md"), encoding="utf-8") as f:
             self.assertIn("<!-- hat:begin -->", f.read())
 
+    def codex_hooks(self):
+        with open(os.path.join(self.home, ".codex", "hooks.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def codex_setup(self, text=None):
+        os.makedirs(os.path.join(self.home, ".codex"))
+        if text is not None:
+            with open(os.path.join(self.home, ".codex", "hooks.json"), "w", encoding="utf-8") as f:
+                f.write(text)
+
+    def test_both_tools_get_the_same_push_guard(self):
+        self.codex_setup()
+        code, out = self.run_install("install")
+        self.assertEqual(code, 0, out)
+        self.assertIn("/hooks", out)  # Codex skips a new hook until the user trusts it
+        claude = [g for g in self.settings()["hooks"]["PreToolUse"] if "push-guard" in g["hooks"][0]["command"]]
+        codex = self.codex_hooks()["hooks"]["PreToolUse"]
+        self.assertEqual((len(claude), len(codex)), (1, 1))
+        self.assertEqual((claude[0]["matcher"], codex[0]["matcher"]), ("Bash", "Bash"))
+        self.assertEqual(claude[0]["hooks"][0]["command"], codex[0]["hooks"][0]["command"])
+        self.assertEqual(list(self.codex_hooks()["hooks"]), ["PreToolUse"])  # the rest is unverified on Codex
+        self.assertEqual(self.run_install("check")[0], 0)
+
+    def test_codex_hooks_of_the_user_are_kept_backed_up_and_restored(self):
+        mine = {"description": "mine", "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+            {"type": "command", "command": "echo mine"}]}]}}
+        self.codex_setup(json.dumps(mine))
+        self.run_install("install")
+        first = self.codex_hooks()
+        self.assertEqual(first["hooks"]["PreToolUse"][0], mine["hooks"]["PreToolUse"][0])
+        self.assertEqual(len(first["hooks"]["PreToolUse"]), 2)
+        self.assertTrue(any("hooks.json" in b for b in os.listdir(os.path.join(self.home, ".hat", "backup"))))
+        self.run_install("install")
+        self.assertEqual(self.codex_hooks(), first)
+        self.run_install("uninstall")
+        self.assertEqual(self.codex_hooks(), mine)
+
+    def test_uninstall_leaves_no_codex_hooks_file_it_created(self):
+        self.codex_setup()
+        self.run_install("install")
+        self.run_install("uninstall")
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".codex", "hooks.json")))
+
+    def test_a_codex_hooks_file_it_cannot_read_stops_the_install_before_any_change(self):
+        self.user_setup()
+        self.codex_setup("{not json")
+        before = snapshot(self.home)
+        code, out = self.run_install("install")
+        self.assertEqual(code, 1)
+        self.assertIn("hooks.json", out)
+        self.assertNotIn("Traceback", out)
+        self.assertEqual(snapshot(self.home), before)
+
+    def test_check_reports_a_missing_codex_hook(self):
+        self.codex_setup()
+        self.run_install("install")
+        os.remove(os.path.join(self.home, ".codex", "hooks.json"))
+        code, out = self.run_install("check")
+        self.assertEqual(code, 1)
+        self.assertIn(".codex/hooks.json", out.replace("\\", "/"))
+
     def test_install_sh_global_runs_it(self):
         p = subprocess.run([shutil.which("bash") or "bash", os.path.join(REPO, "install.sh"), "--global"],
                            capture_output=True, encoding="utf-8", env=self.env, timeout=60)
@@ -205,6 +266,7 @@ class ConfigDirs(Base):
         self.assertFalse(os.path.exists(self.claude))  # the other account's folder is untouched
 
     def test_uninstalling_one_account_leaves_the_other_whole(self):
+        os.makedirs(os.path.join(self.home, ".codex"))
         self.run_in(None, "install")
         self.run_in(self.work, "install")
         code, out = self.run_in(self.work, "uninstall")
@@ -213,6 +275,7 @@ class ConfigDirs(Base):
         self.assertTrue(os.path.lexists(os.path.join(self.home, ".agents", "skills", "sync-memory")))
         self.assertNotIn(HOOK, open(os.path.join(self.work, "settings.json"), encoding="utf-8").read())
         self.run_in(None, "uninstall")
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".codex", "hooks.json")))
         self.assertFalse(os.path.lexists(os.path.join(self.home, ".agents", "skills", "sync-memory")))
 
     def test_an_install_from_before_is_read_as_the_default_accounts(self):
